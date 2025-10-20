@@ -19,6 +19,31 @@ map_t udp_table;
 static uint16_t udp_checksum(buf_t *buf, uint8_t *src_ip, uint8_t *dst_ip)
 {
     // TO-DO
+    uint16_t len = swap16(((udp_hdr_t *)buf->data)->total_len16);
+    buf_add_header(buf, 20);
+    ip_hdr_t ip_header;
+    memcpy(&ip_header, buf->data, 20);
+    //先保存IP首部
+    buf_remove_header(buf, 8);
+    udp_peso_hdr_t *header = (udp_peso_hdr_t *)buf->data;
+    memcpy(header->src_ip, src_ip, 4);
+    memcpy(header->dst_ip, dst_ip, 4);
+    header->placeholder = 0;
+    header->protocol = NET_PROTOCOL_UDP;
+    header->total_len16 = swap16(len);
+    if(len % 2 == 1)
+    {
+        buf_add_padding(buf, 1);//填充一个字节的0
+    }
+    uint16_t cs = checksum16((uint16_t *)buf->data, buf->len);
+    if(len % 2 == 1)
+    {
+        buf_remove_padding(buf, 1);
+    }
+    buf_add_header(buf, 8);
+    memcpy(buf->data, &ip_header, 20);//恢复IP首部
+    buf_remove_header(buf, 20);
+    return cs;
 }
 
 /**
@@ -30,6 +55,35 @@ static uint16_t udp_checksum(buf_t *buf, uint8_t *src_ip, uint8_t *dst_ip)
 void udp_in(buf_t *buf, uint8_t *src_ip)
 {
     // TO-DO
+    if(buf->len < 8)
+    {
+        return;
+    }
+    udp_hdr_t *header = (udp_hdr_t *)(buf->data);
+    if(buf->len < swap16(header->total_len16))
+    {
+        return;
+    }
+    uint16_t cs = header->checksum16;
+    header->checksum16 = 0;
+    if(cs != udp_checksum(buf, src_ip, net_if_ip))
+    {
+        return;
+    }
+    uint16_t dst_port = swap16(header->dst_port16);
+    uint16_t src_port = swap16(header->src_port16);
+    udp_handler_t *handler = map_get(&udp_table, &dst_port);
+    if(handler == NULL)
+    {
+        buf_add_header(buf, 20);        //需要填充一个IP首部
+        ip_hdr_t *ip_header = (ip_hdr_t *)(buf->data);
+        icmp_unreachable(buf, src_ip, ICMP_CODE_PORT_UNREACH);//没有对应的端口
+    }
+    else
+    {
+        buf_remove_header(buf, 8);
+        (*handler)(buf->data, buf->len, src_ip, src_port);
+    }
 }
 
 /**
@@ -43,6 +97,15 @@ void udp_in(buf_t *buf, uint8_t *src_ip)
 void udp_out(buf_t *buf, uint16_t src_port, uint8_t *dst_ip, uint16_t dst_port)
 {
     // TO-DO
+    buf_add_header(buf, 8);
+    udp_hdr_t *header = (udp_hdr_t *)(buf->data);
+    header->src_port16 = swap16(src_port);
+    header->dst_port16 = swap16(dst_port);
+    header->checksum16 = 0;
+    header->total_len16 = swap16(buf->len);
+    uint16_t cs = udp_checksum(buf, net_if_ip, dst_ip);
+    header->checksum16 = cs;
+    ip_out(buf, dst_ip, NET_PROTOCOL_UDP);
 }
 
 /**

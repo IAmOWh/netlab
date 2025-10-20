@@ -75,4 +75,38 @@ uint8_t ip_prefix_match(uint8_t *ipa, uint8_t *ipb)
 uint16_t checksum16(uint16_t *data, size_t len)
 {
     // TO-DO
+    // len以字节为单位
+    uint32_t sum = 0;
+    int i = 0;
+    uint16_t top = 0;
+    while(i < len && i + 1 < len)
+    {
+        sum += data[i/2];
+        top = 0;
+        top = sum >> 16;
+        while(top != 0)
+        {
+            sum = sum << 16;
+            sum = sum >> 16;
+            sum += top;
+            top = sum >> 16;
+        }
+        i += 2;
+    }
+    if(i + 1 == len)
+    {
+        sum += ((uint8_t *)data)[i];
+        top = 0;
+        top = sum >> 16;
+        while(top != 0)
+        {
+            sum = sum << 16;
+            sum = sum >> 16;
+            sum += top;
+            top = sum >> 16;
+        }
+    }
+    uint16_t ret = (uint16_t)sum;
+    return (~ret);
+    //return 0;
 }
